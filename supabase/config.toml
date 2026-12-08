@@ -5,3 +5,8 @@
 #   auth.getUser(token), which also works with Supabase's newer asymmetric keys.
 [functions.qpay]
 verify_jwt = false
+
+# The QPay simulator (see 0006_qpay_sandbox.sql). The shop's server calls it
+# with QPay-style Basic/Bearer auth, and its pay page is public like a QR code.
+[functions.qpay-sandbox]
+verify_jwt = false

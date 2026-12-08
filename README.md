@@ -25,7 +25,7 @@
 |---|---|
 | Frontend | React + JavaScript (Vite), React Router, Tailwind CSS, Recharts |
 | Backend | Supabase: Auth, PostgreSQL, Storage, RLS, Edge Functions |
-| Төлбөр | QPay (sandbox орчин): QR нэхэмжлэх + callback webhook |
+| Төлбөр | QPay Merchant API v2: QR нэхэмжлэх + callback webhook. Туршилтад төслийн өөрийн QPay симулятор |
 | Байршуулалт | GitHub + Vercel |
 
 ## Суулгах заавар (local)
@@ -84,13 +84,32 @@ Callback (webhook) хаяг автоматаар `https://ТАНЫ_PROJECT_REF.s
 
 Төлөгдөөгүй захиалгыг 30 минутын дараа цуцлах ажлыг `0005_qpay.sql` migration `pg_cron`-оор 5 минут тутам ажиллуулна. Supabase > Integrations > Cron хэсэгт `expire-pending-orders` ажил харагдах ёстой.
 
+### QPay симулятор (туршилтын орчин)
+
+QPay sandbox-ийн нэвтрэх мэдээллийг олон нийтэд нийтэлдэггүй. Тиймээс төсөлд өөрийн QPay симулятор бий: `supabase/functions/qpay-sandbox`. Энэ функц QPay-ийн Merchant API v2-ийн яг ижил дуудлагуудад (`/v2/auth/token`, `/v2/invoice`, `/v2/payment/check`) ижил хэлбэрийн хариу өгнө. `qpay` функц ялгааг нь мэдэхгүй, код нь өөрчлөгдөхгүй. Жинхэнэ мөнгө шилжихгүй.
+
+QR код нь сайтын `/qpay-sandbox/:invoiceId` хуудсыг нээнэ. Тэнд «Төлөх» дарахад симулятор нэхэмжлэхийг төлөгдсөн болгоод, жинхэнэ QPay шиг дэлгүүрийн callback (webhook)-ийг дуудна. Дэлгүүр дараа нь `/v2/payment/check`-ээр баталгаажуулж захиалгыг «Төлөгдсөн» болгоно.
+
+Симуляторыг асаах:
+
+1. SQL Editor дээр `supabase/migrations/0006_qpay_sandbox.sql`-ийг ажиллуулна.
+2. `qpay-sandbox` функцийг байршуулж, Verify JWT-ийг унтраана.
+3. Secrets-д хоёрыг нэмнэ:
+   - `QPAY_BASE_URL` = `https://ТАНЫ_PROJECT_REF.supabase.co/functions/v1/qpay-sandbox/v2`
+   - `QPAY_CALLBACK_SECRET` = урт санамсаргүй үг
+4. `SITE_URL` secret нь сайтын хаяг байх ёстой (жишээ нь `https://maison-erdene.vercel.app`). QR код энэ хаяг руу заана.
+
+`QPAY_CLIENT_ID`, `QPAY_CLIENT_SECRET`, `QPAY_INVOICE_CODE` симуляторт заавал биш. Өгвөл симулятор тэдгээрийг QPay шиг шалгана.
+
+Жинхэнэ QPay руу шилжих: QPay-ээс авсан client id, secret, invoice code-оо нэмээд `QPAY_BASE_URL`-ийг `https://merchant-sandbox.qpay.mn/v2` (эсвэл `https://merchant.qpay.mn/v2`) болгоно. Өөр юу ч өөрчлөхгүй.
+
 **CLI-гүйгээр (Supabase Dashboard-аар) хийх бол:**
 
 1. SQL Editor дээр `supabase/migrations/0005_qpay.sql`-ийн агуулгыг бүтнээр нь ажиллуулна.
 2. Edge Functions > Deploy a new function > Via Editor: нэрийг `qpay` гэж өгөөд `supabase/functions/qpay/index.ts`-ийн кодыг хуулж байршуулна.
 3. Функцийн Settings хэсэгт **Verify JWT with legacy secret**-ийг унтраана. CLI ашиглавал `supabase/config.toml` үүнийг автоматаар хийдэг. Хэрэглэгчийг функц өөрөө `auth.getUser`-ээр, QPay-ийн callback-ийг secret болон QPay-ийн `payment/check` API-аар шалгадаг.
 4. Edge Functions > Secrets хэсэгт дээрх 4 нууц хувьсагчийг нэрийг нь яг ингэж бичиж нэмнэ.
-5. Хуучин `create-checkout`, `stripe-webhook` функцууд болон `STRIPE_*`, `SITE_URL` secrets-ийг устгаж болно.
+5. Хуучин `create-checkout`, `stripe-webhook` функцууд болон `STRIPE_*` secrets-ийг устгаж болно. `SITE_URL`-ийг симулятор ашигладаг тул үлдээнэ.
 
 ### 4. Нэвтрэлтийн тохиргоо
 
@@ -121,12 +140,12 @@ update public.profiles set role = 'admin' where email = 'таны@имэйл.mn'
 
 ## Төлбөрийг туршиж үзэх
 
-QPay-ийн sandbox орчин тул жинхэнэ мөнгө гарахгүй.
+QPay симулятор (эсвэл QPay sandbox) ашигладаг тул жинхэнэ мөнгө гарахгүй.
 
 1. Бүртгүүлж нэвтрээд цүнх сагсанд нэмнэ.
 2. Хүргэлтийн мэдээллээ бөглөж «QPay-ээр төлөх» дарна.
 3. Захиалгын хуудсанд QPay-ийн QR код гарна. Захиалга «Хүлээгдэж буй» төлөвтэй, цүнх 30 минут нөөцлөгдсөн.
-4. QR кодыг sandbox орчинд төлнө (sandbox-д хэрхэн төлөхийг QPay/багшийн өгсөн заавраар).
+4. QR кодыг утасны камераар уншуулна (эсвэл компьютер дээр «QPay хуудас нээх» дарна). Симуляторын хуудсанд «Төлөх» дарна.
 5. QPay callback илгээмэгц хуудас өөрөө шинэчлэгдэж «Төлөгдсөн» болж, гэрчилгээний дугаар гарна. Callback удаашравал «Төлбөр шалгах» товч QPay-ээс шууд асууна.
 6. Тэр дугаараа `/verify` хуудсаар шалгана.
 
@@ -169,7 +188,7 @@ src/
   lib/          Supabase холболт, формын шалгалт, форматлах функц
   pages/        Хуудсууд: нийтийн, auth, account, admin
 supabase/
-  migrations/   0001 хүснэгт · 0002 RLS · 0003 бизнесийн логик · 0004 тусламж, кодоор баталгаажуулах · 0005 QPay, ₮ үнэ, хугацаа дуусах
-  functions/    qpay: нэхэмжлэх, callback (webhook), төлбөр шалгах
+  migrations/   0001 хүснэгт · 0002 RLS · 0003 бизнесийн логик · 0004 тусламж, кодоор баталгаажуулах · 0005 QPay, ₮ үнэ, хугацаа дуусах · 0006 QPay симулятор
+  functions/    qpay: нэхэмжлэх, callback (webhook), төлбөр шалгах · qpay-sandbox: QPay симулятор
   seed.sql      Жишээ бүтээгдэхүүн
 ```
