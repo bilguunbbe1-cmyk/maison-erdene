@@ -7,7 +7,8 @@ import { formatDate, formatPrice } from '../../lib/format.js'
 
 const PAGE_SIZE = 15
 
-// Read-only by design: payment rows are written by the webhook alone.
+// Read-only by design: payment rows are written by the qpay Edge Function alone,
+// and only after QPay itself confirms the invoice is paid.
 export default function Payments() {
   const [page, setPage] = useState(1)
 

@@ -10,7 +10,7 @@ import {
 import { supabase, unwrap } from '../../lib/supabase.js'
 import { useFetch } from '../../hooks/useFetch.js'
 import { ErrorState, PageLoader } from '../../components/ui.jsx'
-import { formatPrice, ORDER_STATUS } from '../../lib/format.js'
+import { formatPrice, formatPriceShort, ORDER_STATUS } from '../../lib/format.js'
 
 const INK = '#14110f'
 const MARK = '#9a6c1f' // a more saturated gold: the UI gold is too grey for chart marks
@@ -69,7 +69,7 @@ export default function Dashboard() {
               <BarChart data={stats.revenue_by_day} margin={{ top: 5, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke={GRID} strokeWidth={0.5} vertical={false} />
                 <XAxis dataKey="day" tick={axisTick} tickLine={false} axisLine={{ stroke: GRID }} interval={6} />
-                <YAxis tick={axisTick} tickLine={false} axisLine={false} width={56} tickFormatter={(value) => `$${value.toLocaleString('en-US')}`} />
+                <YAxis tick={axisTick} tickLine={false} axisLine={false} width={56} tickFormatter={formatPriceShort} />
                 <Tooltip cursor={{ fill: GRID, fillOpacity: 0.35 }} content={<ChartTooltip format={formatPrice} />} />
                 <Bar dataKey="revenue" fill={MARK} radius={[4, 4, 0, 0]} maxBarSize={14} isAnimationActive={false} />
               </BarChart>
