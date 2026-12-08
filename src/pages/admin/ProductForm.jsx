@@ -218,8 +218,8 @@ export default function ProductForm() {
               </select>
             </Field>
             <div className="grid grid-cols-2 gap-5">
-              <Field label="Үнэ ($)" error={errors.price}>
-                <input type="number" min="0" step="0.01" className={`input ${errors.price ? 'input-error' : ''}`} value={values.price} onChange={update('price')} />
+              <Field label="Үнэ (₮)" error={errors.price}>
+                <input type="number" min="0" step="1" className={`input ${errors.price ? 'input-error' : ''}`} value={values.price} onChange={update('price')} />
               </Field>
               <Field label="Үлдэгдэл" error={errors.stock}>
                 <input type="number" min="0" step="1" className={`input ${errors.stock ? 'input-error' : ''}`} value={values.stock} onChange={update('stock')} />

@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { startCheckout, supabase, unwrap } from '../../lib/supabase.js'
+import { checkPayment, supabase, unwrap } from '../../lib/supabase.js'
 import { useFetch } from '../../hooks/useFetch.js'
 import { EmptyState, ErrorState, PageLoader, Spinner, StatusBadge } from '../../components/ui.jsx'
 import { formatDate, formatPrice, mainImage, ORDER_STATUS } from '../../lib/format.js'
 
 const STEPS = ['pending', 'paid', 'shipped', 'delivered']
-const POLL_INTERVAL_MS = 3000
-const POLL_LIMIT = 40 // about two minutes
+const POLL_INTERVAL_MS = 4000
 
 const fetchOrder = (id) =>
   unwrap(
@@ -23,49 +22,49 @@ const fetchOrder = (id) =>
 
 export default function OrderDetail() {
   const { id } = useParams()
-  const [params] = useSearchParams()
-  const returnedFromStripe = params.get('paid') === '1'
 
   const { data: fetched, loading, error, reload } = useFetch(() => fetchOrder(id), [id])
   const [polled, setPolled] = useState(null)
-  const [paying, setPaying] = useState(false)
+  const [checking, setChecking] = useState(false)
   const order = polled ?? fetched
+  const pending = order?.status === 'pending'
 
-  // Returning from Stripe does not mean paid. Only the webhook changes the status,
-  // and it can arrive a moment later, so check until the database says it changed.
-  const waiting = returnedFromStripe && order?.status === 'pending'
-
+  // When the customer pays in their bank app, QPay calls our webhook
+  // (/qpay/callback), which marks the order paid in the database. This page only
+  // watches the database, so it updates by itself without the customer doing
+  // anything. It stops once the order is no longer pending.
   useEffect(() => {
-    if (!waiting) return
-    let attempts = 0
+    if (!pending) return
     const timer = setInterval(async () => {
-      attempts += 1
-      if (attempts > POLL_LIMIT) {
-        clearInterval(timer)
-        return
-      }
+      if (document.hidden) return
       try {
         const latest = await fetchOrder(id)
-        if (latest?.status !== 'pending') {
+        if (latest && latest.status !== 'pending') {
           setPolled(latest)
-          clearInterval(timer)
-          if (latest?.status === 'paid') toast.success('Төлбөр баталгаажлаа!')
+          if (latest.status === 'paid') toast.success('Төлбөр баталгаажлаа!')
         }
       } catch {
         // A failed check is not fatal: the next tick tries again.
       }
     }, POLL_INTERVAL_MS)
     return () => clearInterval(timer)
-  }, [waiting, id])
+  }, [pending, id])
 
-  const resumePayment = async () => {
-    setPaying(true)
+  // Fallback in case the webhook is slow: the server asks QPay directly.
+  const handleCheck = async () => {
+    setChecking(true)
     try {
-      window.location.assign(await startCheckout({ orderId: order.id }))
-    } catch (paymentError) {
-      toast.error(paymentError.message)
-      setPaying(false)
-      reload()
+      const status = await checkPayment(order.id)
+      if (status === 'pending') {
+        toast('Төлбөр хараахан орж ирээгүй байна.')
+      } else {
+        setPolled(await fetchOrder(id))
+        if (status === 'paid') toast.success('Төлбөр баталгаажлаа!')
+      }
+    } catch (checkError) {
+      toast.error(checkError.message)
+    } finally {
+      setChecking(false)
     }
   }
 
@@ -105,20 +104,8 @@ export default function OrderDetail() {
         </ol>
       )}
 
-      {waiting && (
-        <div className="mt-8 flex items-center gap-3 border border-gold p-5 text-sm" role="status">
-          <Spinner />
-          Төлбөрийг баталгаажуулж байна. Энэ хуудас автоматаар шинэчлэгдэнэ.
-        </div>
-      )}
-
-      {order.status === 'pending' && !waiting && (
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border border-gold p-5">
-          <p className="text-sm">Төлбөр хүлээгдэж байна. 30 минутын дотор төлөөгүй бол захиалга цуцлагдана.</p>
-          <button type="button" className="btn-primary btn-sm" disabled={paying} onClick={resumePayment}>
-            {paying ? 'Шилжиж байна…' : 'Төлбөр төлөх'}
-          </button>
-        </div>
+      {pending && (
+        <QpayInvoice order={order} checking={checking} onCheck={handleCheck} />
       )}
 
       {order.status === 'cancelled' && (
@@ -172,5 +159,74 @@ export default function OrderDetail() {
         {order.note && <p className="mt-1 text-ash">Тэмдэглэл: {order.note}</p>}
       </section>
     </div>
+  )
+}
+
+// The QPay invoice: a QR code to scan with any bank app, and on a phone, a
+// direct link into each bank's app (you cannot scan your own screen).
+function QpayInvoice({ order, checking, onCheck }) {
+  const bankLinks = order.bank_links ?? []
+
+  if (!order.qr_image) {
+    return (
+      <div className="mt-8 flex items-center gap-3 border border-gold p-5 text-sm" role="status">
+        <Spinner />
+        Нэхэмжлэхийг бэлдэж байна…
+      </div>
+    )
+  }
+
+  return (
+    <section className="mt-8 border border-gold p-6">
+      <div className="grid items-center gap-8 md:grid-cols-[220px_1fr]">
+        <img
+          src={`data:image/png;base64,${order.qr_image}`}
+          alt="QPay төлбөрийн QR код"
+          className="mx-auto aspect-square w-56 max-w-full bg-ivory"
+        />
+        <div className="space-y-4 text-sm leading-6">
+          <h2 className="text-2xl">QPay-ээр төлөх</h2>
+          <p>
+            Банкны аппаа нээж QR кодыг уншуулна уу. Төлөх дүн:{' '}
+            <strong className="font-medium">{formatPrice(order.total)}</strong>
+          </p>
+          <p className="flex items-center gap-2 text-ash" role="status">
+            <Spinner />
+            Төлбөр орж ирэхэд энэ хуудас автоматаар шинэчлэгдэнэ.
+          </p>
+          {order.expires_at && (
+            <p className="text-xs text-ash">
+              {formatDate(order.expires_at, true)}-аас өмнө төлөөгүй бол захиалга цуцлагдаж, цүнх таны сагсанд буцна.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className="btn-primary btn-sm" disabled={checking} onClick={onCheck}>
+              {checking ? 'Шалгаж байна…' : 'Төлбөр шалгах'}
+            </button>
+            {order.payment_url && (
+              <a href={order.payment_url} target="_blank" rel="noreferrer" className="btn-outline btn-sm">
+                QPay хуудас нээх
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {bankLinks.length > 0 && (
+        <div className="mt-8 md:hidden">
+          <p className="text-xs text-ash">Утаснаасаа банкны аппаар шууд төлөх</p>
+          <ul className="mt-3 grid grid-cols-4 gap-3">
+            {bankLinks.map((bank) => (
+              <li key={bank.link}>
+                <a href={bank.link} className="flex flex-col items-center gap-1 text-center text-[10px] leading-3">
+                  <img src={bank.logo} alt="" className="size-11 rounded-lg" loading="lazy" />
+                  {bank.name}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   )
 }

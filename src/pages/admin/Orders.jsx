@@ -9,7 +9,7 @@ import { formatDate, formatPrice, ORDER_STATUS } from '../../lib/format.js'
 const PAGE_SIZE = 10
 
 // The next step an admin can take from each status. There is no way to set "paid"
-// here: only the Stripe webhook can do that. The SQL function enforces this too.
+// here: only the QPay webhook can do that. The SQL function enforces this too.
 const NEXT_ACTION = {
   pending: { status: 'cancelled', label: 'Цуцлах', confirm: 'Захиалга цуцлагдаж, цүнх дахин зарагдахаар нээгдэнэ.' },
   paid: { status: 'shipped', label: 'Хүргэлтэд гаргах', confirm: 'Захиалгыг хүргэлтэд гарсан болгох уу?' },

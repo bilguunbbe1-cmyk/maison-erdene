@@ -25,12 +25,12 @@
 |---|---|
 | Frontend | React + JavaScript (Vite), React Router, Tailwind CSS, Recharts |
 | Backend | Supabase: Auth, PostgreSQL, Storage, RLS, Edge Functions |
-| Төлбөр | Stripe Checkout (туршилтын орчин) + webhook |
+| Төлбөр | QPay (sandbox орчин): QR нэхэмжлэх + callback webhook |
 | Байршуулалт | GitHub + Vercel |
 
 ## Суулгах заавар (local)
 
-Шаардлагатай: Node.js 20+, Supabase бүртгэл, Stripe бүртгэл.
+Шаардлагатай: Node.js 20+, Supabase бүртгэл, QPay merchant (sandbox) эрх.
 
 ### 1. Кодоо суулгах
 
@@ -60,38 +60,37 @@ npx supabase db push
 
 Дараа нь Supabase-ийн SQL Editor дээр `supabase/seed.sql` файлын агуулгыг ажиллуулж, жишээ бүтээгдэхүүнээ оруулна.
 
-### 3. Төлбөрийн функцууд
+### 3. Төлбөрийн функц (QPay)
 
-Stripe-ийн **туршилтын** түлхүүрээ (`sk_test_...`) нууц хувьсагчаар хадгална:
+Бүх төлбөрийн код нэг функцэд: `supabase/functions/qpay/index.ts`. QPay-ийн нэвтрэх мэдээлэл, callback-ийн нууц үгийг Supabase secrets-д хадгална (frontend кодод хэзээ ч бичихгүй):
 
 ```bash
-npx supabase secrets set STRIPE_SECRET_KEY=sk_test_... SITE_URL=http://localhost:5173
+npx supabase secrets set QPAY_CLIENT_ID=... QPAY_CLIENT_SECRET=... QPAY_INVOICE_CODE=...
 ```
 
 ```bash
-npx supabase functions deploy create-checkout
+npx supabase secrets set QPAY_CALLBACK_SECRET=урт-санамсаргүй-тэмдэгт-мөр
 ```
 
 ```bash
-npx supabase functions deploy stripe-webhook
+npx supabase functions deploy qpay
 ```
 
-Stripe Dashboard > Developers > Webhooks хэсэгт шинэ endpoint нэмнэ:
+- `QPAY_CLIENT_ID`, `QPAY_CLIENT_SECRET`, `QPAY_INVOICE_CODE`: QPay-ээс (эсвэл багшаас) авсан sandbox merchant мэдээлэл.
+- `QPAY_CALLBACK_SECRET`: өөрөө зохиосон урт санамсаргүй үг. QPay-ийн callback URL-д орох бөгөөд танихгүй хүн callback-ийг дуудахаас хамгаална.
+- `QPAY_BASE_URL`: заавал биш. Өгөхгүй бол sandbox (`https://merchant-sandbox.qpay.mn/v2`). Жинхэнэ орчинд `https://merchant.qpay.mn/v2`.
 
-- URL: `https://ТАНЫ_PROJECT_REF.supabase.co/functions/v1/stripe-webhook`
-- Events: `checkout.session.completed`, `checkout.session.expired`
+Callback (webhook) хаяг автоматаар `https://ТАНЫ_PROJECT_REF.supabase.co/functions/v1/qpay/callback` болно. Нэхэмжлэх бүрд функц өөрөө дамжуулдаг тул QPay дээр тусад нь тохируулах шаардлагагүй.
 
-Гарч ирсэн signing secret-ээ хадгална:
-
-```bash
-npx supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_...
-```
+Төлөгдөөгүй захиалгыг 30 минутын дараа цуцлах ажлыг `0005_qpay.sql` migration `pg_cron`-оор 5 минут тутам ажиллуулна. Supabase > Integrations > Cron хэсэгт `expire-pending-orders` ажил харагдах ёстой.
 
 **CLI-гүйгээр (Supabase Dashboard-аар) хийх бол:**
 
-1. Edge Functions > Deploy a new function > Via Editor: `create-checkout`, `stripe-webhook` функц бүрийн `index.ts` кодыг хуулж байршуулна.
-2. Функц бүрийн Settings хэсэгт **Verify JWT with legacy secret**-ийг унтраана. CLI ашиглавал `supabase/config.toml` үүнийг автоматаар хийдэг. Хэрэглэгчийг `create-checkout` өөрөө, Stripe-ийг `stripe-webhook` гарын үсгээр нь шалгадаг.
-3. Edge Functions > Secrets хэсэгт `SITE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`-ийг нэрийг нь яг ингэж бичиж нэмнэ. Хоёр Stripe түлхүүрийн digest ялгаатай байх ёстой, адилхан бол нэг утгыг хоёр газар хуулсан гэсэн үг.
+1. SQL Editor дээр `supabase/migrations/0005_qpay.sql`-ийн агуулгыг бүтнээр нь ажиллуулна.
+2. Edge Functions > Deploy a new function > Via Editor: нэрийг `qpay` гэж өгөөд `supabase/functions/qpay/index.ts`-ийн кодыг хуулж байршуулна.
+3. Функцийн Settings хэсэгт **Verify JWT with legacy secret**-ийг унтраана. CLI ашиглавал `supabase/config.toml` үүнийг автоматаар хийдэг. Хэрэглэгчийг функц өөрөө `auth.getUser`-ээр, QPay-ийн callback-ийг secret болон QPay-ийн `payment/check` API-аар шалгадаг.
+4. Edge Functions > Secrets хэсэгт дээрх 4 нууц хувьсагчийг нэрийг нь яг ингэж бичиж нэмнэ.
+5. Хуучин `create-checkout`, `stripe-webhook` функцууд болон `STRIPE_*`, `SITE_URL` secrets-ийг устгаж болно.
 
 ### 4. Нэвтрэлтийн тохиргоо
 
@@ -116,25 +115,20 @@ update public.profiles set role = 'admin' where email = 'таны@имэйл.mn'
 1. Кодоо GitHub-д оруулаад Vercel дээр Import хийнэ. Framework нь Vite гэж автоматаар танигдана.
 2. Vercel > Settings > Environment Variables хэсэгт `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`-г нэмнэ. Шинэ Supabase төсөлд anon түлхүүрийн оронд `sb_publishable_...` гэсэн **publishable** түлхүүр байдаг, түүнийг ашиглана. `sb_secret_...` түлхүүрийг хэзээ ч энд бичихгүй.
 3. Vercel > Settings > Domains хэсэгт өөрийн домэйнээ холбоно. HTTPS автоматаар идэвхжинэ.
-4. Төлбөрийн дараах буцах хаягийг шинэчилнэ:
-
-   ```bash
-   npx supabase secrets set SITE_URL=https://таны-домэйн.mn
-   ```
-
-5. Supabase-ийн Site URL болон Redirect URLs-д шинэ домэйнээ нэмнэ.
+4. Supabase-ийн Site URL болон Redirect URLs-д шинэ домэйнээ нэмнэ.
 
 `vercel.json` нь `/shop` зэрэг хаягийг шууд нээхэд React Router ажиллах боломж олгодог.
 
 ## Төлбөрийг туршиж үзэх
 
-Туршилтын орчин тул жинхэнэ мөнгө гарахгүй.
+QPay-ийн sandbox орчин тул жинхэнэ мөнгө гарахгүй.
 
 1. Бүртгүүлж нэвтрээд цүнх сагсанд нэмнэ.
-2. Хүргэлтийн мэдээллээ бөглөж «Төлбөр төлөх» дарна.
-3. Stripe-ийн хуудсанд дараах туршилтын картыг оруулна: `4242 4242 4242 4242`, ирээдүйн дурын огноо, дурын CVC.
-4. Сайт руу буцахад захиалга «Хүлээгдэж буй»-гаас «Төлөгдсөн» болж автоматаар шинэчлэгдэн, гэрчилгээний дугаар гарна.
-5. Тэр дугаараа `/verify` хуудсаар шалгана.
+2. Хүргэлтийн мэдээллээ бөглөж «QPay-ээр төлөх» дарна.
+3. Захиалгын хуудсанд QPay-ийн QR код гарна. Захиалга «Хүлээгдэж буй» төлөвтэй, цүнх 30 минут нөөцлөгдсөн.
+4. QR кодыг sandbox орчинд төлнө (sandbox-д хэрхэн төлөхийг QPay/багшийн өгсөн заавраар).
+5. QPay callback илгээмэгц хуудас өөрөө шинэчлэгдэж «Төлөгдсөн» болж, гэрчилгээний дугаар гарна. Callback удаашравал «Төлбөр шалгах» товч QPay-ээс шууд асууна.
+6. Тэр дугаараа `/verify` хуудсаар шалгана.
 
 ## Туршилтын эрх
 
@@ -143,15 +137,15 @@ update public.profiles set role = 'admin' where email = 'таны@имэйл.mn'
 | Эрх | Юуг шалгах вэ | Төлөв |
 |---|---|---|
 | Админ | Самбар, бүтээгдэхүүний CRUD, зураг оруулах, захиалгын төлөв, хэрэглэгч, төлбөр | Үүсгэсэн |
-| Хэрэглэгч | Бүртгэл, сагс, захиалга, туршилтын төлбөр, гэрчилгээ | Хамгаалалт-2-оос өмнө үүсгэнэ |
+| Хэрэглэгч | Бүртгэл, сагс, захиалга, туршилтын төлбөр, гэрчилгээ | Үүсгэсэн |
 
 Шинэ хэрэглэгчийг админ болгох: SQL Editor дээр дээрх «Админ үүсгэх» хэсгийн командыг ажиллуулна.
 
 ## Аюулгүй байдал
 
 - `.env` файл Git-д орохгүй (`.gitignore`). Зөвхөн `VITE_` угтвартай хувьсагч browser-т хүрдэг.
-- `service_role` болон Stripe-ийн нууц түлхүүр зөвхөн Supabase secrets дотор байх бөгөөд frontend кодод байхгүй.
-- Бүх хүснэгтэд RLS идэвхтэй. Захиалгыг зөвхөн webhook «Төлөгдсөн» болгох боломжтой.
+- `service_role` болон QPay-ийн client secret зөвхөн Supabase secrets дотор байх бөгөөд frontend кодод байхгүй.
+- Бүх хүснэгтэд RLS идэвхтэй. Захиалгыг зөвхөн `qpay` функц, QPay-ээс төлбөрийг баталгаажуулсны дараа «Төлөгдсөн» болгоно. QPay-ийн callback-д гарын үсэг байдаггүй тул түүнд шууд итгэхгүй.
 - Имэйл солиход хуучин болон шинэ хаяг руу тус бүр нэг удаагийн код (эсвэл холбоос) очно. Хоёуланг нь баталгаажуулсны дараа л солигдоно (Supabase-ийн *Secure email change*).
 - Утасны дугаарыг browser шууд өөрчилж чадахгүй. `update_my_phone()` функц зөвхөн сүүлийн 10 минутад имэйлийн кодоор нээгдсэн session-оос хүлээн авна (JWT-ийн `amr` claim-ээр шалгана).
 - Тусламжийн формыг зочин ч илгээж болно, гэхдээ нэг имэйлээс цагт 5-аас олон хүсэлт хүлээж авахгүй.
@@ -175,7 +169,7 @@ src/
   lib/          Supabase холболт, формын шалгалт, форматлах функц
   pages/        Хуудсууд: нийтийн, auth, account, admin
 supabase/
-  migrations/   0001 хүснэгт · 0002 RLS · 0003 бизнесийн логик · 0004 тусламж, кодоор баталгаажуулах
-  functions/    create-checkout, stripe-webhook
+  migrations/   0001 хүснэгт · 0002 RLS · 0003 бизнесийн логик · 0004 тусламж, кодоор баталгаажуулах · 0005 QPay, ₮ үнэ, хугацаа дуусах
+  functions/    qpay: нэхэмжлэх, callback (webhook), төлбөр шалгах
   seed.sql      Жишээ бүтээгдэхүүн
 ```

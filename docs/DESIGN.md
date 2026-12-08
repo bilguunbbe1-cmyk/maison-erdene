@@ -29,9 +29,9 @@ flowchart TD
   E --> C
   D -- Тийм --> F[Сагс]
   F --> G[Хүргэлтийн мэдээлэл]
-  G --> H[Stripe төлбөрийн хуудас]
-  H --> I[Захиалга: Хүлээгдэж буй]
-  I -- webhook --> J[Захиалга: Төлөгдсөн + гэрчилгээ]
+  G --> H[Захиалга: Хүлээгдэж буй + QPay QR код]
+  H --> I[Банкны аппаар QR уншуулж төлөх]
+  I -- QPay webhook --> J[Захиалга: Төлөгдсөн + гэрчилгээ]
   J --> K[Хүргэлтэд гарсан]
   K --> L[Хүргэгдсэн]
   J --> M[Гэрчилгээг /verify-оор шалгах]
@@ -62,12 +62,11 @@ flowchart TD
 ```mermaid
 flowchart LR
   B[React апп<br/>Vercel] -- anon түлхүүр + JWT --> S[(Supabase<br/>PostgreSQL + RLS)]
-  B -- create-checkout --> F1[Edge Function]
-  F1 -- service_role --> S
-  F1 -- нууц түлхүүр --> ST[Stripe]
-  B -- чиглүүлэх --> ST
-  ST -- гарын үсэгтэй webhook --> F2[Edge Function<br/>stripe-webhook]
-  F2 -- service_role --> S
+  B -- /qpay/invoice, /qpay/check --> F[Edge Function<br/>qpay]
+  F -- service_role --> S
+  F -- client id + secret --> Q[QPay API]
+  Q -- callback webhook --> F
+  F -- payment/check-ээр баталгаажуулна --> Q
 ```
 
 ## 5. ERD
@@ -157,7 +156,10 @@ erDiagram
     text shipping_city
     text shipping_address
     text note
-    text stripe_session_id UK
+    text invoice_id UK "QPay нэхэмжлэх"
+    text qr_image "QPay QR, base64"
+    jsonb bank_links "банкны апп-ын холбоос"
+    timestamptz expires_at
     timestamptz created_at
     timestamptz paid_at
   }
@@ -213,55 +215,65 @@ erDiagram
 
 Яагаад `orders` руу шууд бичиж болдоггүй вэ? Хэрэв боломжтой бол хэрэглэгч browser-ийн консолоос `status = 'paid'` болгож, үнэгүй цүнх авах байсан.
 
-## 7. Төлбөрийн урсгал
+## 7. Төлбөрийн урсгал (QPay)
+
+Бүх төлбөрийн код нэг файлд: `supabase/functions/qpay/index.ts`. Гурван замтай:
+
+| Зам | Хэн дууддаг | Юу хийдэг |
+|---|---|---|
+| `POST /qpay/invoice` | Нэвтэрсэн хэрэглэгч | Сагсыг захиалга болгоод QPay нэхэмжлэх үүсгэнэ |
+| `GET /qpay/callback` | QPay (webhook) | Төлбөр орсныг QPay-ээс шалгаад захиалгыг «Төлөгдсөн» болгоно |
+| `POST /qpay/check` | Нэвтэрсэн хэрэглэгч | «Төлбөр шалгах» товч. Webhook удаашрах үеийн нөөц зам |
 
 ```mermaid
 sequenceDiagram
   actor U as Хэрэглэгч
   participant R as React
-  participant C as create-checkout
+  participant F as qpay Edge Function
   participant D as PostgreSQL
-  participant S as Stripe
-  participant W as stripe-webhook
+  participant Q as QPay
 
-  U->>R: «Төлбөр төлөх»
-  R->>C: JWT + хүргэлтийн мэдээлэл
-  C->>D: create_order_from_cart()
+  U->>R: «QPay-ээр төлөх»
+  R->>F: POST /qpay/invoice (JWT + хүргэлтийн мэдээлэл)
+  F->>D: create_order_from_cart()
   Note over D: Үнийг DB-ээс уншина.<br/>Үлдэгдлийг хасаж нөөцөлнө.<br/>Төлөв: pending
-  C->>S: Checkout session үүсгэх
-  S-->>C: session id, url
-  C->>D: session id-г хадгална
-  C-->>R: url
-  R->>S: Төлбөрийн хуудас руу шилжинэ
-  U->>S: Картаар төлнө
-  S-->>R: /orders/:id?paid=1 руу буцаана
-  Note over R: Энэ нь төлбөрийн баталгаа биш.<br/>DB-ээс төлөвийг 3 секунд тутам шалгана.
-  S->>W: checkout.session.completed (гарын үсэгтэй)
-  W->>W: Гарын үсгийг шалгана
-  W->>D: mark_order_paid()
-  Note over D: pending → paid<br/>payments мөр нэмнэ<br/>гэрчилгээ үүсгэнэ
-  D-->>R: Дараагийн шалгалтаар paid
+  F->>Q: /auth/token, дараа нь /invoice (дүн = DB дэх нийт дүн)
+  Q-->>F: invoice_id, QR зураг, банкны холбоосууд
+  F->>D: Нэхэмжлэхийг захиалгад хадгална, expires_at = +30 мин
+  F-->>R: orderId
+  R-->>U: /orders/:id хуудсанд QR код
+  U->>Q: Банкны аппаар QR уншуулж төлнө
+  Q->>F: GET /qpay/callback?order=…&secret=…
+  F->>Q: /payment/check (үнэхээр төлөгдсөн үү?)
+  Q-->>F: PAID, payment_id, дүн
+  F->>D: mark_order_paid()
+  Note over D: Дүн хүрэлцэх эсэхийг шалгана<br/>pending → paid<br/>payments мөр, гэрчилгээ үүсгэнэ
+  R->>D: 4 секунд тутам төлөвийг уншина
+  D-->>R: paid
   R-->>U: «Төлбөр баталгаажлаа!» + сериал дугаар
 ```
+
+**Яагаад callback-ийг шууд итгэхгүй вэ?** QPay-ийн callback-д Stripe шиг гарын үсэг байхгүй. Хэн ч тэр URL-ийг дуудаж болно. Тиймээс callback ирэхэд захиалгыг шууд «Төлөгдсөн» болгохгүй, харин QPay-ийн `payment/check` API-аас тухайн нэхэмжлэх үнэхээр төлөгдсөн эсэхийг асууж баталгаажуулна. URL дахь `secret` нь танихгүй хүн манай функцийг дэмий дуудахаас хамгаална.
 
 ### Онцгой тохиолдлууд
 
 | Тохиолдол | Шийдэл |
 |---|---|
 | Сүүлийн цүнхийг хоёр хүн зэрэг захиалах | `FOR UPDATE` мөрийг түгжинэ. Нэг нь амжилттай, нөгөө нь «үлдэгдэл хүрэлцэхгүй» мэдэгдэл авна |
-| Төлбөр төлөхгүй орхих | Session 31 минутын дараа дуусч, webhook захиалгыг цуцлан үлдэгдэл болон сагсыг сэргээнэ |
-| Stripe ажиллахгүй байх | Захиалга цуцлагдаж, үлдэгдэл болон сагс сэргээгдэнэ |
-| Stripe нэг webhook-ийг хоёр удаа илгээх | Төлөв аль хэдийн paid бол `already_paid` буцаана. Давхар төлбөр, гэрчилгээ үүсэхгүй |
-| Хуурамч webhook | Гарын үсэг таарахгүй бол 400, юу ч өөрчлөгдөхгүй |
-| Цуцлагдсан захиалгад төлбөр орох | `needs_refund` төлөвтэй бүртгэгдэж, админы «Төлбөр» хуудсанд харагдана. Буцаалтыг Stripe дээр гараар хийнэ |
-| Webhook түр алдаа | 500 буцааж, Stripe дахин илгээнэ. SQL функцууд давтахад аюулгүй |
+| Төлбөр төлөхгүй орхих | `pg_cron` 5 минут тутам `expire_pending_orders()`-ийг ажиллуулна. 30 минут өнгөрсөн захиалга цуцлагдаж, үлдэгдэл болон сагс сэргээгдэнэ |
+| QPay ажиллахгүй байх | Захиалга цуцлагдаж, үлдэгдэл болон сагс сэргээгдэнэ |
+| Callback болон «Төлбөр шалгах» зэрэг ажиллах | `payments.provider_ref` (QPay-ийн payment_id) давтагдашгүй, аль хэдийн paid бол `already_paid`. Давхар төлбөр, гэрчилгээ үүсэхгүй |
+| Хуурамч callback | Secret буруу бол 403. Зөв байсан ч QPay «PAID» гэж хариулахгүй бол юу ч өөрчлөгдөхгүй |
+| Дутуу дүн төлөгдөх | `mark_order_paid` алдаа өгч, захиалга pending хэвээр үлдэнэ |
+| Цуцлагдсан захиалгад төлбөр орох | `needs_refund` төлөвтэй бүртгэгдэж, админы «Төлбөр» хуудсанд харагдана. Буцаалтыг гараар хийнэ |
+| Webhook түр алдаа | 500 буцааж, QPay дахин илгээнэ. Хэрэглэгч «Төлбөр шалгах» товчоор ч баталгаажуулж болно |
 
 ## 8. Захиалгын төлөв
 
 ```mermaid
 stateDiagram-v2
   [*] --> pending: Захиалга үүсэх
-  pending --> paid: Webhook (зөвхөн)
+  pending --> paid: QPay баталгаажуулсан төлбөр (зөвхөн)
   pending --> cancelled: Хугацаа дуусах эсвэл админ цуцлах
   paid --> shipped: Админ
   shipped --> delivered: Админ

@@ -154,7 +154,7 @@ export default function Shop() {
           type="number"
           min="0"
           className="input"
-          placeholder="Доод үнэ $"
+          placeholder="Доод үнэ ₮"
           aria-label="Доод үнэ"
           value={priceMin}
           onChange={(event) => setPriceMin(event.target.value)}
@@ -163,7 +163,7 @@ export default function Shop() {
           type="number"
           min="0"
           className="input"
-          placeholder="Дээд үнэ $"
+          placeholder="Дээд үнэ ₮"
           aria-label="Дээд үнэ"
           value={priceMax}
           onChange={(event) => setPriceMax(event.target.value)}

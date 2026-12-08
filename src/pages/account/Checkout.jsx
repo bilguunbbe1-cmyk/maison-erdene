@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { startCheckout } from '../../lib/supabase.js'
+import { createInvoice } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useCart } from '../../context/CartContext.jsx'
 import { phone, required, validate } from '../../lib/validation.js'
@@ -23,6 +23,7 @@ export default function Checkout() {
   })
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
+  const navigate = useNavigate()
 
   if (loading && items.length === 0) return <PageLoader />
   // Nothing to buy, or something needs fixing first: the cart page explains why.
@@ -43,9 +44,10 @@ export default function Checkout() {
 
     setBusy(true)
     try {
-      const url = await startCheckout({ shipping: values })
-      // Leaves the app for Stripe's hosted page, which handles the card details.
-      window.location.assign(url)
+      const orderId = await createInvoice(values)
+      // The cart is now empty on the server. The order page shows the QPay QR code.
+      await refresh()
+      navigate(`/orders/${orderId}`, { replace: true })
     } catch (error) {
       toast.error(error.message)
       await refresh()
@@ -95,7 +97,7 @@ export default function Checkout() {
             <span className="text-2xl font-light">{formatPrice(total)}</span>
           </div>
           <button type="submit" className="btn-primary mt-6 w-full" disabled={busy}>
-            {busy ? 'Төлбөр рүү шилжиж байна…' : 'Төлбөр төлөх'}
+            {busy ? 'Нэхэмжлэх үүсгэж байна…' : 'QPay-ээр төлөх'}
           </button>
           <p className="mt-3 text-xs leading-5 text-ash">
             Цүнх таны нэр дээр 30 минут хадгалагдана. Энэ хугацаанд төлөгдөөгүй бол захиалга автоматаар цуцлагдана.

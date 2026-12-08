@@ -1,9 +1,7 @@
-# Neither function relies on the gateway's JWT check:
-# - stripe-webhook: Stripe has no Supabase JWT. It verifies Stripe's signature instead.
-# - create-checkout: it verifies the user itself with auth.getUser(token), which also
-#   works with Supabase's newer asymmetric signing keys.
-[functions.stripe-webhook]
-verify_jwt = false
-
-[functions.create-checkout]
+# The qpay function does not rely on the gateway's JWT check:
+# - /qpay/callback: QPay has no Supabase JWT. The secret in the URL and asking
+#   QPay's payment/check API are what protect it.
+# - /qpay/invoice and /qpay/check: they verify the user themselves with
+#   auth.getUser(token), which also works with Supabase's newer asymmetric keys.
+[functions.qpay]
 verify_jwt = false

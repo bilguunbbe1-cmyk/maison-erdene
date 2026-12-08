@@ -1,10 +1,12 @@
-const money = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 0,
-})
+// Prices are in tögrög, since QPay only takes MNT. Shown as 16,975,000₮.
+const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 
-export const formatPrice = (value) => money.format(Number(value))
+export const formatPrice = (value) => `${money.format(Number(value))}₮`
+
+// Short form for chart axes: 17M₮
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+
+export const formatPriceShort = (value) => `${compact.format(Number(value))}₮`
 
 // Written by hand because not every browser ships a Mongolian date locale.
 export function formatDate(value, withTime = false) {
