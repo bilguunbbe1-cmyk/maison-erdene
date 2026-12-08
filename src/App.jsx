@@ -12,6 +12,7 @@ import Shop from './pages/Shop.jsx'
 import ProductDetail from './pages/ProductDetail.jsx'
 import Verify from './pages/Verify.jsx'
 import Help from './pages/Help.jsx'
+import QpaySandbox from './pages/QpaySandbox.jsx'
 import Login from './pages/auth/Login.jsx'
 import Register from './pages/auth/Register.jsx'
 import ForgotPassword from './pages/auth/ForgotPassword.jsx'
@@ -50,6 +51,8 @@ export default function App() {
                   <Route path="products/:slug" element={<ProductDetail />} />
                   <Route path="verify" element={<Verify />} />
                   <Route path="help" element={<Help />} />
+                  {/* QPay simulator's pay page, opened by scanning the QR code */}
+                  <Route path="qpay-sandbox/:invoiceId" element={<QpaySandbox />} />
                   <Route path="login" element={<Login />} />
                   <Route path="register" element={<Register />} />
                   <Route path="forgot-password" element={<ForgotPassword />} />

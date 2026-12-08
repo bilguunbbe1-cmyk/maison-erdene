@@ -7,7 +7,8 @@
 // Prices are read from the database, never from the request body.
 // The service_role key and the QPay secrets live only here, as Supabase secrets:
 //   QPAY_CLIENT_ID, QPAY_CLIENT_SECRET, QPAY_INVOICE_CODE, QPAY_CALLBACK_SECRET
-//   QPAY_BASE_URL (optional, defaults to the sandbox)
+//   QPAY_BASE_URL (optional, defaults to QPay's sandbox; point it at the
+//   qpay-sandbox function to use the project's own QPay simulator)
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const QPAY_URL = Deno.env.get('QPAY_BASE_URL') ?? 'https://merchant-sandbox.qpay.mn/v2'
@@ -48,7 +49,7 @@ async function qpay(path: string, init: RequestInit) {
 // short-lived access token. Each call to this function is short-lived too, so a
 // fresh token per call is simpler than caching one.
 async function qpayToken(): Promise<string> {
-  const basic = btoa(`${Deno.env.get('QPAY_CLIENT_ID')}:${Deno.env.get('QPAY_CLIENT_SECRET')}`)
+  const basic = btoa(`${Deno.env.get('QPAY_CLIENT_ID') ?? ''}:${Deno.env.get('QPAY_CLIENT_SECRET') ?? ''}`)
   const data = await qpay('/auth/token', {
     method: 'POST',
     headers: { Authorization: `Basic ${basic}` },
