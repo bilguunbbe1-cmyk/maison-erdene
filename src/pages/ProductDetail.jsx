@@ -84,7 +84,7 @@ export default function ProductDetail() {
 
       <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:gap-14">
         {/* Phones: swipe sideways through the photos. Desktop: photos stacked, page scrolls past them. */}
-        <div className="-mx-5 flex snap-x snap-mandatory gap-1 overflow-x-auto sm:-mx-8 lg:mx-0 lg:flex-col lg:overflow-visible">
+        <div className="-mx-5 flex snap-x snap-mandatory gap-1 overflow-x-auto sm:-mx-6 lg:mx-0 lg:flex-col lg:overflow-visible">
           {images.length === 0 && (
             <div className="flex aspect-square w-full items-center justify-center bg-sand text-sm text-ash">Зураггүй</div>
           )}

@@ -15,7 +15,14 @@ const SORTS = {
   name: { label: 'Нэр: А-Я', column: 'name', ascending: true },
 }
 
-async function fetchProducts({ q, category, collection, min, max, sort, page }) {
+// Turns a date from the URL (2026-12-01) into a moment in the visitor's own time
+// zone. Returns null for anything that is not a date, so a bad link cannot break the page.
+function toTimestamp(date, time) {
+  const moment = new Date(`${date}T${time}`)
+  return Number.isNaN(moment.getTime()) ? null : moment.toISOString()
+}
+
+async function fetchProducts({ q, category, collection, min, max, from, to, sort, page }) {
   // !inner turns the join into a filter: only bags with a matching row remain.
   // "collections" goes through the product_collections link table (N:M).
   const fields = [
@@ -32,10 +39,16 @@ async function fetchProducts({ q, category, collection, min, max, sort, page }) 
   if (Number(min) > 0) query = query.gte('price', Number(min))
   if (Number(max) > 0) query = query.lte('price', Number(max))
 
-  const { column, ascending } = SORTS[sort] ?? SORTS.newest
-  const from = (page - 1) * PAGE_SIZE
+  const addedFrom = toTimestamp(from, '00:00:00')
+  // End of the chosen day, so the "to" date includes that whole day.
+  const addedTo = toTimestamp(to, '23:59:59.999')
+  if (addedFrom) query = query.gte('created_at', addedFrom)
+  if (addedTo) query = query.lte('created_at', addedTo)
 
-  return unwrap(query.order(column, { ascending }).order('id').range(from, from + PAGE_SIZE - 1))
+  const { column, ascending } = SORTS[sort] ?? SORTS.newest
+  const firstRow = (page - 1) * PAGE_SIZE
+
+  return unwrap(query.order(column, { ascending }).order('id').range(firstRow, firstRow + PAGE_SIZE - 1))
 }
 
 export default function Shop() {
@@ -46,6 +59,8 @@ export default function Shop() {
   const collection = params.get('collection') ?? ''
   const min = params.get('min') ?? ''
   const max = params.get('max') ?? ''
+  const from = params.get('from') ?? ''
+  const to = params.get('to') ?? ''
   const sort = params.get('sort') ?? 'newest'
   const page = Math.max(1, Number(params.get('page')) || 1)
 
@@ -96,13 +111,13 @@ export default function Shop() {
   })
 
   const { data, loading, error, reload } = useFetch(
-    () => fetchProducts({ q, category, collection, min, max, sort, page }),
-    [q, category, collection, min, max, sort, page],
+    () => fetchProducts({ q, category, collection, min, max, from, to, sort, page }),
+    [q, category, collection, min, max, from, to, sort, page],
   )
 
   const products = data?.data ?? []
   const total = data?.count ?? 0
-  const hasFilters = q || category || collection || min || max
+  const hasFilters = q || category || collection || min || max || from || to
 
   const clearFilters = () => {
     setSearch('')
@@ -178,6 +193,26 @@ export default function Shop() {
             <option key={key} value={key}>{option.label}</option>
           ))}
         </select>
+        <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-2 lg:col-span-full">
+          <span className="w-full text-xs text-ash sm:w-auto">Нэмэгдсэн огноо</span>
+          <input
+            type="date"
+            className="input min-w-0 flex-1 sm:w-44 sm:flex-none"
+            aria-label="Эхлэх огноо"
+            max={to || undefined}
+            value={from}
+            onChange={(event) => updateParams({ from: event.target.value })}
+          />
+          <span className="text-ash" aria-hidden="true">–</span>
+          <input
+            type="date"
+            className="input min-w-0 flex-1 sm:w-44 sm:flex-none"
+            aria-label="Дуусах огноо"
+            min={from || undefined}
+            value={to}
+            onChange={(event) => updateParams({ to: event.target.value })}
+          />
+        </div>
       </div>
 
       <div className="mt-5 flex min-h-6 items-center justify-between text-xs text-ash">

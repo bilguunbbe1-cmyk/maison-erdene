@@ -22,7 +22,7 @@
 
 ```mermaid
 flowchart TD
-  A[Нүүр хуудас] --> B[Дэлгүүр: хайх, шүүх, эрэмбэлэх]
+  A[Нүүр хуудас] --> B[Дэлгүүр: нэр, ангилал, үнэ, огноогоор шүүх, эрэмбэлэх]
   B --> C[Цүнхний дэлгэрэнгүй]
   C --> D{Нэвтэрсэн үү?}
   D -- Үгүй --> E[Нэвтрэх / Бүртгүүлэх]
@@ -71,7 +71,7 @@ flowchart LR
 
 ## 5. ERD
 
-13 хүснэгттэй. 1:N болон N:M холбоог хоёуланг нь ашигласан. Зураг хэлбэрээр: [erd.png](erd.png).
+13 хүснэгттэй. 1:N болон N:M холбоог хоёуланг нь ашигласан. Зураг хэлбэрээр: [erd.png](erd.png). Зураг дахь тасархай хүрээтэй `qpay_sandbox_invoices` нь QPay симуляторын өөрийн бүртгэл бөгөөд дэлгүүрийн хүснэгтүүдтэй холбоогүй.
 
 ```mermaid
 erDiagram
@@ -157,7 +157,9 @@ erDiagram
     text shipping_address
     text note
     text invoice_id UK "QPay нэхэмжлэх"
+    text qr_text "QR кодын агуулга"
     text qr_image "QPay QR, base64"
+    text payment_url "QPay-ийн төлбөрийн хуудас"
     jsonb bank_links "банкны апп-ын холбоос"
     timestamptz expires_at
     timestamptz created_at
